@@ -60,4 +60,3 @@ python -m tests.rush_test --mode repeatable-read  # 對照組：隔離層級改 
 - 登入回應的 `roles` 決定要顯示哪些選單；`managed_stores` 是商家人員可以管理的店
 - 餐點列表同時有 `unit_price`（原價）與 `member_price`（臺大價，null = 沒有優惠）、`available`（剩餘份數）
 - 展示搶購：`.env` 設 `DEMO_LOCK_DELAY=3` 重開後端，兩個前端同時對最後一份下單 → 一個成功、另一個等 3 秒後顯示「只剩 0 份」
-
