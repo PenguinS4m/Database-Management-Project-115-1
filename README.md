@@ -1,4 +1,3 @@
-# Database-Management-Project-115-1
 # 後端（Backend）— 臺大校園剩食交易平台
 
 Python + FastAPI。PostgreSQL 存交易資料、MongoDB 存行為紀錄，SQL 直接寫在程式裡（沒有 ORM），報告裡的 SQL 就是程式在跑的 SQL。
