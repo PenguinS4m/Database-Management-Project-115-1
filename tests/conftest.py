@@ -13,7 +13,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
 BACKEND = pathlib.Path(__file__).resolve().parents[1]
-DB_DIR = BACKEND.parent / "database"  # 組員一的 schema.sql、seed_small.sql 放這裡
+DB_DIR = BACKEND / "database"  # 組員一的 schema.sql、seed_small.sql 放這裡
 
 # 測試資料庫 = 正式資料庫名稱 + "_test"（也可以在 .env 設 TEST_DATABASE_URL）
 load_dotenv(BACKEND / ".env")
@@ -31,6 +31,7 @@ from app import db  # noqa: E402
 from app.main import app  # noqa: E402
 
 FUTURE = (date.today() + timedelta(days=2)).isoformat()  # 測試批次都放在後天，任何時間跑都還沒截止
+TAIPEI = "-c timezone=Asia/Taipei"  # 和後端連線池一樣用臺灣時間：CURRENT_DATE、now() 才會和 API 一致
 
 
 def reset_db():
@@ -41,14 +42,14 @@ def reset_db():
         name, info["dbname"] = info["dbname"], "postgres"
         with psycopg.connect(make_conninfo(**info), autocommit=True) as conn:
             conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
-    with psycopg.connect(TEST_URL, autocommit=True) as conn:
+    with psycopg.connect(TEST_URL, autocommit=True, options=TAIPEI) as conn:
         for name in ("schema.sql", "seed_small.sql"):
             conn.execute((DB_DIR / name).read_text(encoding="utf-8"))
 
 
 def query(q: str, params=()):
     """直接對測試資料庫下 SQL（有結果就回傳 list[dict]）"""
-    with psycopg.connect(TEST_URL, autocommit=True, row_factory=dict_row) as conn:
+    with psycopg.connect(TEST_URL, autocommit=True, row_factory=dict_row, options=TAIPEI) as conn:
         cur = conn.execute(q, params)
         return cur.fetchall() if cur.description else None
 
@@ -56,7 +57,8 @@ def query(q: str, params=()):
 @pytest.fixture(scope="session")
 def client():
     reset_db()
-    db.behavior_logs = mongomock.MongoClient().db.behavior_logs  # 假的 MongoDB
+    fake = mongomock.MongoClient().db  # 假的 MongoDB
+    db.search_log, db.view_log = fake.search_log, fake.view_log
     with TestClient(app) as c:
         yield c
 

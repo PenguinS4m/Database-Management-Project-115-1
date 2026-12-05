@@ -3,9 +3,10 @@
 import secrets
 import threading
 import time
+from datetime import date, timedelta
 
 import psycopg
-from fastapi import HTTPException
+from fastapi import HTTPException, Query
 
 from . import config
 from .db import pool
@@ -123,6 +124,38 @@ def _insert_order(conn, user_id: int, store_id: int) -> dict:
 
 
 # ==================================================================
+# 訂單的取餐時段：取消、完成取餐之前都要看「現在」落在時段的哪裡
+# ==================================================================
+# 同一張訂單的明細都是同一個取餐時段（trigger 保證），所以取 MIN 就是這張訂單的時段。
+# now = LOCALTIMESTAMP（交易開始的臺灣時間），和逾時處理用同一個時鐘
+ORDER_WINDOW_SQL = """
+    SELECT o.order_id, o.user_id, o.store_id, o.status,
+           MIN(b.supply_date + b.pickup_start) AS pickup_from,
+           MIN(b.supply_date + b.pickup_end)   AS pickup_to,
+           LOCALTIMESTAMP AS now
+    FROM orders o
+    JOIN contain c      ON c.order_id = o.order_id
+    JOIN supply_batch b ON b.batch_id = c.batch_id
+    WHERE {where}
+    GROUP BY o.order_id
+"""
+
+
+def order_window(conn, where: str, params: dict) -> dict | None:
+    """where 只能放程式裡寫死的條件（例如 "o.order_id = %(oid)s"），使用者輸入一律走 params"""
+    return conn.execute(ORDER_WINDOW_SQL.format(where=where), params).fetchone()
+
+
+def ensure_not_overdue(o: dict):
+    """計畫書 1.3.5(3)：到了取餐結束時間還沒完成的訂單，由系統標記為「逾時未取」。
+    逾時處理每隔一段時間才跑一次（預設 60 秒），在這段空檔裡不讓商家、平台完成或取消，
+    否則沒來取餐的訂單會被記成「商家取消」或「已完成」。已經不是待取餐的交給 change_status 回 409"""
+    if o["status"] == "待取餐" and o["now"] >= o["pickup_to"]:
+        raise HTTPException(400, f"已超過取餐時間（{o['pickup_to']:%m/%d %H:%M} 結束），"
+                                 "這張訂單會由系統改為逾時未取")
+
+
+# ==================================================================
 # 狀態變更：待取餐 → 已完成／消費者取消／商家取消
 # ==================================================================
 def change_status(conn, order_id: int, new_status: str, operator_id: int, reason: str | None = None):
@@ -147,6 +180,7 @@ def change_status(conn, order_id: int, new_status: str, operator_id: int, reason
 
 # ==================================================================
 # 逾時未取：系統自動處理（status_log.operator_id = NULL）
+# 計畫書 1.3.3、1.3.5：取餐時間要「≥ 取餐開始、< 取餐結束」，所以一到取餐結束時間就算逾時
 # ==================================================================
 EXPIRE_SQL = """
     WITH expired AS (
@@ -154,7 +188,7 @@ EXPIRE_SQL = """
         WHERE o.status = '待取餐'
           AND EXISTS (SELECT 1 FROM contain c JOIN supply_batch b ON b.batch_id = c.batch_id
                       WHERE c.order_id = o.order_id
-                        AND b.supply_date + b.pickup_end < LOCALTIMESTAMP)
+                        AND b.supply_date + b.pickup_end <= LOCALTIMESTAMP)
         RETURNING o.order_id
     )
     INSERT INTO status_log (order_id, seq_no, operator_id, status)
@@ -207,14 +241,45 @@ ORDER_LIST_SQL = """
     JOIN meal_item m    ON m.item_id = b.item_id
     WHERE {where} AND (%(status)s::text IS NULL OR o.status = %(status)s)
     GROUP BY o.order_id, u.user_name, s.store_name
-    ORDER BY o.order_time DESC
-    LIMIT 200
+    ORDER BY o.order_time DESC, o.order_id DESC
+    LIMIT %(limit)s OFFSET %(offset)s
 """
 
 
-def list_orders(conn, where: str, params: dict) -> list[dict]:
-    """where 只能放程式裡寫死的條件（例如 "o.user_id = %(uid)s"），使用者輸入一律走 params"""
-    return conn.execute(ORDER_LIST_SQL.format(where=where), {"status": None, **params}).fetchall()
+def page(limit: int = Query(200, ge=1, le=500, description="一次最多幾筆（依下單時間新到舊）"),
+         offset: int = Query(0, ge=0, description="跳過前面幾筆。拿到的筆數等於 limit 時可能還有，"
+                                                  "offset 加上 limit 再查一次就是下一頁")) -> dict:
+    """訂單列表的分頁參數：Depends(page) → {"limit": …, "offset": …}，再傳給 list_orders(**pg)"""
+    return {"limit": limit, "offset": offset}
+
+
+def list_orders(conn, where: str, params: dict, limit: int = 200, offset: int = 0) -> list[dict]:
+    """where 只能放程式裡寫死的條件（例如 "o.user_id = %(uid)s"），使用者輸入一律走 params。
+    依下單時間新到舊，一次最多 limit 筆；回傳筆數等於 limit 時，可能還有，用 offset 拿下一頁"""
+    return conn.execute(ORDER_LIST_SQL.format(where=where),
+                        {"status": None, **params, "limit": limit, "offset": offset}).fetchall()
+
+
+# 依「取餐日期」範圍篩選訂單：同一張訂單的明細都是同一個取餐時段（trigger 保證），篩明細就等於篩訂單。
+# 搭配 list_orders 使用，params 要有 df、dt（None = 不限）
+DATE_RANGE = """ AND (%(df)s::date IS NULL OR b.supply_date >= %(df)s)
+                 AND (%(dt)s::date IS NULL OR b.supply_date <= %(dt)s)"""
+
+
+def check_date_range(date_from: date | None, date_to: date | None):
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(400, "開始日期不能晚於結束日期")
+
+
+def default_period(conn, date_from: date | None, date_to: date | None, days: int = 7) -> tuple[date, date]:
+    """營運摘要、平台概況的期間：沒指定 → 到今天為止的 7 天。
+    「今天」用資料庫的日期（臺灣時間），和其他查詢的 CURRENT_DATE 一致"""
+    if date_to is None:
+        date_to = conn.execute("SELECT CURRENT_DATE AS today").fetchone()["today"]
+    if date_from is None:
+        date_from = date_to - timedelta(days=days - 1)
+    check_date_range(date_from, date_to)
+    return date_from, date_to
 
 
 def order_detail(conn, order_id: int) -> dict | None:

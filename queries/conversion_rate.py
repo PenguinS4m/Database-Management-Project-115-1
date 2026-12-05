@@ -1,5 +1,5 @@
 """12. 【NoSQL + SQL】各品項的「瀏覽 → 下單」轉換率（近 7 天）
-瀏覽紀錄在 MongoDB（behavior_logs），訂單在 PostgreSQL（orders）。
+瀏覽紀錄在 MongoDB（view_log），訂單在 PostgreSQL（orders）。
 兩邊各自彙總成「每個品項幾個人」，再用 item_id 合併算轉換率。
 看的人多、買的人少 → 提醒店家調整價格、照片或說明。
 執行：在 backend 資料夾  python -m queries.conversion_rate"""
@@ -12,8 +12,8 @@ def conversion(days: int = 7) -> list[dict]:
     since = datetime.now(timezone.utc) - timedelta(days=days)
 
     # ① MongoDB：每個品項有幾個「不同的人」看過
-    viewers = {d["_id"]: d["viewers"] for d in db.behavior_logs.aggregate([
-        {"$match": {"type": "view", "ts": {"$gte": since}}},
+    viewers = {d["_id"]: d["viewers"] for d in db.view_log.aggregate([
+        {"$match": {"viewed_at": {"$gte": since}}},
         {"$group": {"_id": "$item_id", "users": {"$addToSet": "$user_id"}}},
         {"$project": {"viewers": {"$size": "$users"}}},
     ])}
