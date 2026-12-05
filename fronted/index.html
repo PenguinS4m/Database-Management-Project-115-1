@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>臺大剩食預訂</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #183127;
+      --muted: #52645b;
+      --green: #185640;
+      --pale: #e7f2e9;
+      --line: #d7e1da;
+      --paper: #f5f7f3;
+      --shadow: 0 12px 36px #1831270a;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.6 system-ui, sans-serif; }
+    header { background: white; border-bottom: 1px solid var(--line); }
+    header > div, main { max-width: 72rem; margin: auto; padding: 1rem clamp(1rem, 4vw, 2.5rem); }
+    header > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+    main { padding-block: clamp(1.2rem, 4vw, 3rem); }
+    h1, h2, h3, p { margin: 0 0 .65rem; overflow-wrap: anywhere; }
+    h1 { font-size: 1.2rem; letter-spacing: .04em; margin: 0; }
+    h2 { font-size: clamp(1.25rem, 3vw, 1.6rem); line-height: 1.35; }
+    h3 { font-size: 1.15rem; line-height: 1.35; }
+    nav, .row { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+    nav:empty { display: none; }
+    nav button { background: transparent; color: var(--ink); padding-inline: .75rem; }
+    nav button[aria-current], nav button:hover { background: var(--pale); color: var(--green); }
+    button, input, select, textarea { font: inherit; min-height: 2.75rem; padding: .5rem .8rem; border-radius: .65rem; border: 1px solid #aabcb0; }
+    input, select, textarea { width: 100%; min-width: 0; background: white; color: inherit; }
+    textarea { resize: vertical; }
+    button { width: fit-content; max-width: 100%; cursor: pointer; font-weight: 650; color: white; background: var(--green); border-color: transparent; }
+    button:hover { background: #103f2e; }
+    button.secondary { background: var(--pale); color: var(--green); }
+    button.secondary:hover { background: #d9ebdd; }
+    button:disabled { opacity: .6; cursor: default; }
+    button[aria-pressed="true"] { background: var(--green); color: white; }
+    :focus-visible { outline: 3px solid #b86712; outline-offset: 2px; }
+    section, article, details { border: 1px solid var(--line); background: white; border-radius: 1rem; padding: clamp(.9rem, 2vw, 1.4rem); margin-bottom: .9rem; box-shadow: var(--shadow); }
+    details { padding: .7rem .85rem; box-shadow: none; }
+    article details { margin: .8rem 0 0; }
+    summary { cursor: pointer; font-weight: 700; color: var(--green); }
+    summary + * { margin-top: .75rem; }
+    form { display: grid; gap: .75rem; margin-bottom: .65rem; }
+    label { display: block; margin-bottom: .25rem; font-size: .9rem; font-weight: 650; }
+    .grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+    .cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); align-items: start; }
+    .muted { color: var(--muted); }
+    .error { color: #992626; }
+    .notice { padding: .75rem 1rem; background: var(--pale); border-radius: .7rem; }
+    .notice.error { background: #fce8e8; }
+    .notice:empty { display: none; }
+    ul { margin-top: .25rem; padding-left: 1.3rem; }
+    .auth-layout { display: grid; grid-template-columns: 1.2fr 1fr; gap: clamp(1rem, 3vw, 2rem); align-items: stretch; }
+    .auth-layout > * { margin: 0; }
+    .auth-story { min-height: 28rem; position: relative; overflow: hidden; display: flex; align-items: end; isolation: isolate; padding: clamp(1.2rem, 4vw, 2.4rem); background: #164936; color: white; }
+    .auth-story::after { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(transparent 20%, #102c22ed 100%); }
+    .auth-story img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; }
+    .auth-story h2 { font-size: clamp(1.75rem, 4vw, 3rem); max-width: 13ch; }
+    .auth-story p { margin: 0; }
+    .auth-panel { padding: clamp(1.2rem, 4vw, 2.1rem); }
+    .auth-panel .grid { grid-template-columns: 1fr; }
+    .auth-panel form > button { width: 100%; }
+    .search-panel { background: #e8f2e9; border-color: #d4e5d7; }
+    .search-panel form { margin-bottom: 0; }
+    .meal-card { overflow: hidden; padding: 0; margin: 0; }
+    .meal-content { padding: 1rem; }
+    .meal-photo { display: block; width: 100%; aspect-ratio: 16 / 8; object-fit: cover; }
+    .category { display: inline-block; padding: .22rem .6rem; border-radius: 999px; background: var(--pale); color: var(--green); font-size: .875rem; font-weight: 700; }
+    .meal-meta { color: var(--muted); font-size: .9rem; }
+    .price-line { margin: .7rem 0 .45rem; display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
+    .price-line strong { color: var(--green); font-size: 1.2rem; }
+    .stock { color: #6c4316; font-size: .9rem; font-weight: 650; }
+    .cart-panel { border-color: #8faf9b; background: #f1f8f2; scroll-margin-top: 1rem; }
+    .cart-panel li { margin-block: .35rem; }
+    .cart-panel li button { min-height: 2rem; padding: .2rem .55rem; }
+    .merchant-layout > section > .row { margin-top: 1rem; }
+    .item-title { margin-right: .45rem; }
+    .tag { display: inline-block; margin: .2rem .15rem; padding: .1rem .5rem; border-radius: 999px; font-size: .875rem; background: #edf0ed; color: var(--muted); }
+    .tag-active { background: var(--pale); color: var(--green); }
+    .create-panel { background: var(--pale); border-color: #acc8b4; margin-bottom: 1.4rem; }
+    .create-panel > summary { font-size: 1.08rem; font-weight: 800; }
+    .order-history li { margin-block: .7rem; }
+    .order-history li p { margin: .2rem 0 0; }
+    .added:empty { display: none; }
+    .pickup-code { background: var(--pale); color: var(--green); width: fit-content; padding: .45rem .75rem; border-radius: .5rem; font-weight: 750; }
+    @media (max-width: 42rem) {
+      .auth-layout { grid-template-columns: 1fr; }
+      .auth-story { min-height: 12rem; }
+      .auth-story h2 { max-width: none; }
+      .search-panel .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+  <script src="app.js?v=20261206" defer></script>
+</head>
+<body>
+  <header><div><h1>臺大剩食預訂</h1><nav id="navigation" aria-label="主要選單"></nav></div></header>
+  <main>
+    <p id="notice" class="notice" role="status"></p>
+    <div id="content"></div>
+  </main>
+</body>
+</html>
