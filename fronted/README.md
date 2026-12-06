@@ -2,16 +2,50 @@
 
 網站由 `index.html`、`app.js` 和登入頁圖片 `meal-hero.jpg` 組成。使用原生 HTML、CSS 和 JavaScript，前端無須安裝套件。資料與權限由現有 FastAPI 提供。
 
-## 本機啟動
+## 從 GitHub 下載並在自己的電腦啟動
 
-1. 依照同層「後端」資料夾的 README 啟動 PostgreSQL 和 FastAPI。可先開啟 http://localhost:8000/health，確認回傳 `{"status":"ok"}`。若團隊提供其他 API 網址，修改 `app.js` 第一行的 `API_URL`。
-2. 在「前端開發」資料夾執行：
+### 1. 下載整個專案
 
-   ```sh
-   python3 -m http.server 5173 --bind 127.0.0.1
-   ```
+在 GitHub 專案頁選 **Code → Download ZIP**，解壓縮後打開 `Database-Management-Project-115-1-main`（名稱可能隨下載的分支而異）。看到 `app/`、`database/`、`fronted/`、`.env.example` 和 `requirements.txt` 的那一層，就是下文說的「專案根目錄」。
 
-3. 打開 http://localhost:5173/。登入後依帳號角色顯示選單。
+### 2. 準備資料庫並啟動後端
+
+先安裝 Python 3.10 以上和 PostgreSQL，並啟動 PostgreSQL。在自己的 PostgreSQL 建立測試資料庫 `ntu_food`，連到該資料庫後，依序執行 `database/schema.sql` 和 `database/seed_small.sql`。第一次測試請使用新建的資料庫，因為建表腳本會重建資料表。大量資料還原方式請看 [專案根目錄 README](../README.md) 與 `database/` 內的說明。
+
+將專案根目錄的 `.env.example` 複製成 `.env`，把 `DATABASE_URL` 改成自己的 PostgreSQL 帳密、連接埠和資料庫名稱，並設定 `JWT_SECRET`。需要驗證搜尋和瀏覽紀錄時，另外啟動 MongoDB 並確認 `MONGO_URL`。
+
+在**第一個終端機視窗**進入專案根目錄。後端程式在 `app/`，啟動指令從專案根目錄執行。
+
+macOS 或 Linux：
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Windows PowerShell：
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+在瀏覽器開啟 [後端健康檢查](http://localhost:8000/health)。看到 `{"status":"ok"}` 就可繼續。保持第一個視窗執行。
+
+### 3. 啟動前端並登入
+
+在**第二個終端機視窗**進入專案根目錄，再執行：
+
+```sh
+cd fronted
+python3 -m http.server 5173 --bind 127.0.0.1
+```
+
+Windows PowerShell 使用 `py -m http.server 5173 --bind 127.0.0.1` 代替第二行。看到 `Serving HTTP` 後，用瀏覽器開啟 [前端登入頁](http://127.0.0.1:5173/)，選擇登入身分，再用下方測試帳號登入。操作時請保持兩個終端機視窗開著。
+
+前端預設連到同一台電腦的 `http://localhost:8000`。若組內使用其他 API 網址，請修改 `fronted/app.js` 第一行的 `API_URL`，再重新整理前端頁面。
 
 ## 操作範例
 
