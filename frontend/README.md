@@ -4,9 +4,11 @@
 
 ## 從 GitHub 下載並在自己的電腦啟動
 
+用 Docker 的話不用做下面的步驟：在專案根目錄執行 `docker compose up --build`，再開 http://localhost:5173（第二個前端在 http://localhost:5174），詳見[專案根目錄 README](../README.md)。
+
 ### 1. 下載整個專案
 
-在 GitHub 專案頁選 **Code → Download ZIP**，解壓縮後打開 `Database-Management-Project-115-1-main`（名稱可能隨下載的分支而異）。看到 `app/`、`database/`、`fronted/`、`.env.example` 和 `requirements.txt` 的那一層，就是下文說的「專案根目錄」。
+在 GitHub 專案頁選 **Code → Download ZIP**，解壓縮後打開 `Database-Management-Project-115-1-main`（名稱可能隨下載的分支而異）。看到 `backend/`、`frontend/`、`database/`、`docker-compose.yml` 和 `.env.example` 的那一層，就是下文說的「專案根目錄」。
 
 ### 2. 準備資料庫並啟動後端
 
@@ -14,22 +16,22 @@
 
 將專案根目錄的 `.env.example` 複製成 `.env`，把 `DATABASE_URL` 改成自己的 PostgreSQL 帳密、連接埠和資料庫名稱，並設定 `JWT_SECRET`。需要驗證搜尋和瀏覽紀錄時，另外啟動 MongoDB 並確認 `MONGO_URL`。
 
-在**第一個終端機視窗**進入專案根目錄。後端程式在 `app/`，啟動指令從專案根目錄執行。
+在**第一個終端機視窗**進入專案根目錄。後端程式在 `backend/app/`，以下指令都從專案根目錄執行（`--app-dir backend` 讓 uvicorn 到 `backend/` 找程式）。
 
 macOS 或 Linux：
 
 ```sh
 python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+.venv/bin/python -m pip install -r backend/requirements.txt
+.venv/bin/python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
 Windows PowerShell：
 
 ```powershell
 py -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
 ```
 
 在瀏覽器開啟 [後端健康檢查](http://localhost:8000/health)。看到 `{"status":"ok"}` 就可繼續。保持第一個視窗執行。
@@ -39,13 +41,13 @@ py -m venv .venv
 在**第二個終端機視窗**進入專案根目錄，再執行：
 
 ```sh
-cd fronted
+cd frontend
 python3 -m http.server 5173 --bind 127.0.0.1
 ```
 
 Windows PowerShell 使用 `py -m http.server 5173 --bind 127.0.0.1` 代替第二行。看到 `Serving HTTP` 後，用瀏覽器開啟 [前端登入頁](http://127.0.0.1:5173/)，選擇登入身分，再用下方測試帳號登入。操作時請保持兩個終端機視窗開著。
 
-前端預設連到同一台電腦的 `http://localhost:8000`。若組內使用其他 API 網址，請修改 `fronted/app.js` 第一行的 `API_URL`，再重新整理前端頁面。
+前端預設連到同一台電腦的 `http://localhost:8000`。若組內使用其他 API 網址，請修改 `frontend/app.js` 第一行的 `API_URL`，再重新整理前端頁面。
 
 ## 操作範例
 
@@ -75,25 +77,29 @@ Windows PowerShell 使用 `py -m http.server 5173 --bind 127.0.0.1` 代替第二
 
 ### 消費者
 
-1. 在「找餐點」用關鍵字、店家、分類或供應日篩選。卡片顯示取餐時間、剩餘份數、原價和適用時的臺大價。點「查看詳情與選份數」可看地址、截止時間及餐點說明。
+1. 在「找餐點」用關鍵字、店家、分類、供應日、價格範圍（以自己要付的價格計算）或可取餐時間篩選。卡片顯示取餐時間、剩餘份數、原價和適用時的臺大價。點「查看詳情與選份數」可看地址、截止時間及餐點說明。
 2. 選份數後按「加入預訂」。這時餐點只在預訂清單裡，可以調整或移除。同一張訂單的品項須來自同一家店且有相同取餐日期和時段。
 3. 到預訂清單確認份數和預估金額，再按「確認預訂」。以後端回傳的成交金額為準；成功後依指定時段到店，出示取餐碼並付款。
-4. 「我的訂單」可以按狀態篩選，點「更新訂單狀態」可重新讀取資料。詳情包含成交單價、取餐碼和狀態紀錄。尚待取餐且未達預訂截止，可填寫原因取消整張訂單。
+4. 「我的訂單」可以按狀態和取餐日期範圍篩選，超過 50 筆用「上一頁／下一頁」翻頁；點「更新訂單狀態」可重新讀取資料。詳情包含成交單價、取餐碼和狀態紀錄。尚待取餐且取餐時段還沒開始，可填寫原因取消整張訂單。
 5. 尚未驗證臺大身分的帳號以原價計算，例如 `hua@test.com`。已驗證帳號如 `ming@test.com`，在該批次有設定臺大價時才享優惠。可到「我的帳號」查看資格。
 
 ### 商家管理
 
-- 先從「管理店家」選擇獲授權的店家。之後用下方的三個分頁操作。
+- 先從「管理店家」選擇獲授權的店家。之後用下方的四個分頁操作。
 - **品項**：用「新增品項」選分類並填資料。點「現有品項」的其中一筆即可修改。旁邊標示分類及上架／下架狀態。測試時先上架，再到供應批次刊登。
 - **供應批次**：「刊登供應批次」建立新批次，需填供應日期、截止時間、取餐時段、總量及價格。臺大價選填；預訂截止不得晚於取餐開始。「查詢既有批次」依日期查找，點清單中的批次可調整供應量、價格及開放／停止狀態。
 - **訂單**：「取餐核銷」輸入顧客出示的取餐碼。「店家訂單」依供應日和狀態查詢，預設顯示今天；點「查看明細」可看狀態或填寫原因取消待取餐訂單。使用自己的消費者身分下的訂單會出現在上方「我的訂單」。
+- **營運摘要**：依供應日期範圍（預設近 7 天）列出各品項的批次數、供應份數、已完成、待取餐、取消、逾時未取份數與營收（只算已完成）。
 - 到了取餐結束時間仍未核銷，後端背景工作會更新為「逾時未取」。查詢訂單即可看到新狀態。
 
 ### 平台管理
 
-- **店家**：可新增或編輯店家、停用或重新啟用。選「管理授權」可查詢商家人員、授予或撤銷指定店家的管理權，並查看歷史紀錄。
+- **店家**：可新增或編輯店家、停用或重新啟用。新增時要填第一位商家人員的 Email（該帳號須已有商家人員角色），每家店至少要有一位。選「管理授權」可查詢商家人員、授予或撤銷指定店家的管理權，並查看歷史紀錄。
 - **分類**：用「新增分類」建立分類，點「現有分類」的其中一筆可改名。
 - **帳號**：依姓名或 Email 搜尋，進入「管理帳號與角色」可啟用或停用帳號、授予或撤銷角色，並查看角色歷史。
+- **批次**：依店家、供應日（預設今天）、狀態查詢批次，可「停止新預訂」或「重新開放」異常批次；已成立的訂單不受影響。
+- **訂單**：依店家、消費者 Email、狀態、取餐日期查詢訂單（都不指定時只列今天），點「查看明細」可在取餐結束前代商家取消，狀態記為「商家取消」。
+- **平台概況**：依日期與店家列出供應份數、完成取餐份數及訂單的完成、取消、逾時與待取餐數，最下方為合計。
 
 ### 驗收順序
 

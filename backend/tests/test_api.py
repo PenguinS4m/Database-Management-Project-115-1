@@ -13,7 +13,7 @@ import pytest
 
 from app import config, db
 from app.order_service import expire_overdue_orders
-from tests.conftest import BACKEND, FUTURE, TAIPEI, TEST_URL, query
+from tests.conftest import DB_DIR, FUTURE, TAIPEI, TEST_URL, query
 
 
 def available(client, h, batch_id):
@@ -161,7 +161,7 @@ def test_mark_ordered_rules(client, h, new_batch):
 
 def mongo_schemas():
     """組員一建集合時設定的 $jsonSchema，直接從 gen_behavior.py 讀出來（對方改規則，這裡也跟著變）"""
-    source = (BACKEND / "database" / "data_generation" / "gen_behavior.py").read_text(encoding="utf-8")
+    source = (DB_DIR / "data_generation" / "gen_behavior.py").read_text(encoding="utf-8")
     schemas = {}
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "create_collection":

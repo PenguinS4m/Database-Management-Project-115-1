@@ -2,6 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
+  <link rel="icon" href="data:,">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>臺大剩食預訂</title>
   <style>
@@ -86,6 +87,11 @@
     .order-history li { margin-block: .7rem; }
     .order-history li p { margin: .2rem 0 0; }
     .added:empty { display: none; }
+    .table-wrap { overflow-x: auto; margin-bottom: 1rem; }
+    table { border-collapse: collapse; width: 100%; font-size: .925rem; }
+    th, td { padding: .4rem .55rem; border-bottom: 1px solid #e2e6e2; text-align: right; white-space: nowrap; }
+    th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+    tfoot td { font-weight: 700; }
     .pickup-code { background: var(--pale); color: var(--green); width: fit-content; padding: .45rem .75rem; border-radius: .5rem; font-weight: 750; }
     @media (max-width: 42rem) {
       .auth-layout { grid-template-columns: 1fr; }
@@ -94,7 +100,7 @@
       .search-panel .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
   </style>
-  <script src="app.js?v=20261206" defer></script>
+  <script src="app.js?v=20261208" defer></script>
 </head>
 <body>
   <header><div><h1>臺大剩食預訂</h1><nav id="navigation" aria-label="主要選單"></nav></div></header>

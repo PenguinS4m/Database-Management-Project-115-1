@@ -36,6 +36,8 @@ database/
 
 ## 還原大量資料
 
+用 Docker 啟動的話不用手動做：`DATASET=big docker compose up --build` 會自動完成下面三步（見[專案最上層 README](../README.md)）。
+
 需要：PostgreSQL 16 以上；MongoDB Community Server 與 MongoDB Database Tools。
 
 ### 1. PostgreSQL

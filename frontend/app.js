@@ -14,6 +14,7 @@ const mealFilters = {};
 let merchantStore = "";
 let merchantTab = "品項";
 let adminTab = "店家";
+const PAGE_SIZE = 50;
 
 const statuses = ["待取餐", "已完成", "消費者取消", "商家取消", "逾時未取"];
 const hasRole = (role) => account?.roles.includes(role);
@@ -46,6 +47,9 @@ function resetSession() {
   merchantStore = "";
   merchantTab = "品項";
   adminTab = "店家";
+  adminBatchFilters = {};
+  adminOrderFilters = {};
+  adminOverviewFilters = {};
   for (const key of Object.keys(mealFilters)) delete mealFilters[key];
 }
 
@@ -152,6 +156,37 @@ function createPanel(label, ...children) {
 
 function listing(rows, render, empty = "沒有符合的資料。") {
   return rows.length ? rows.map(render) : [element("p", empty, "muted")];
+}
+
+function pager(count, offset, go) {
+  if (!offset && count < PAGE_SIZE) return null;
+  return element("div", [
+    button("上一頁", () => go(Math.max(0, offset - PAGE_SIZE)), { secondary: true, disabled: offset === 0 }),
+    element("span", `第 ${offset / PAGE_SIZE + 1} 頁`, "muted"),
+    button("下一頁", () => go(offset + PAGE_SIZE), { secondary: true, disabled: count < PAGE_SIZE }),
+  ], "row");
+}
+
+function table(headers, rows, total = null) {
+  const line = (cells, tag = "td") => element("tr", cells.map((cell) => element(tag, cell)));
+  return element("div", element("table", [
+    element("thead", line(headers, "th")),
+    element("tbody", rows.length ? rows.map((cells) => line(cells)) : line(["沒有資料"])),
+    total ? element("tfoot", line(total)) : null,
+  ]), "table-wrap");
+}
+
+function checkRange(from, to, label) {
+  if (from && to && from > to) throw new Error(`${label}的開始不能晚於結束。`);
+}
+
+async function findUser(email, role) {
+  const wanted = email.trim().toLowerCase();
+  const users = await api("/admin/users", { query: { keyword: wanted } });
+  const user = users.find((entry) => entry.email.toLowerCase() === wanted);
+  if (!user) throw new Error(`找不到帳號 ${email.trim()}。`);
+  if (role && !user.roles.includes(role)) throw new Error(`${user.email} 沒有「${role}」身分，請先到「帳號」授予角色。`);
+  return user;
 }
 
 function drawNavigation() {
@@ -322,7 +357,17 @@ async function mealsPage() {
     field("店家", "store_id", { choices: [["", "全部"], ...asOptions(stores, "store_id", "store_name")], value: mealFilters.store_id }),
     field("分類", "category_id", { choices: [["", "全部"], ...asOptions(categories, "category_id", "category_name")], value: mealFilters.category_id }),
     field("供應日期", "supply_date", { type: "date", value: mealFilters.supply_date }),
+    field("最低價（我要付的價格）", "min_price", { type: "number", min: 0, value: mealFilters.min_price }),
+    field("最高價", "max_price", { type: "number", min: 0, value: mealFilters.max_price }),
+    field("可取餐時間：從", "pickup_from", { type: "time", value: mealFilters.pickup_from }),
+    field("可取餐時間：到", "pickup_to", { type: "time", value: mealFilters.pickup_to }),
   ], "搜尋", (data) => {
+    if (data.min_price !== "" && data.max_price !== "" && Number(data.min_price) > Number(data.max_price)) {
+      throw new Error("最低價不能高於最高價。");
+    }
+    if (data.pickup_from && data.pickup_to && data.pickup_from >= data.pickup_to) {
+      throw new Error("可取餐時間的「從」要早於「到」。");
+    }
     Object.assign(mealFilters, data);
     return show(mealsPage);
   });
@@ -459,9 +504,10 @@ function orderOverview(order) {
   ];
 }
 
-async function ordersPage(status = "") {
-  const orders = await api("/orders/mine", { query: { status } });
-  const reload = (value) => show(() => ordersPage(value));
+async function ordersPage(filters = {}, offset = 0) {
+  const { status = "", date_from = "", date_to = "" } = filters;
+  const orders = await api("/orders/mine", { query: { status, date_from, date_to, limit: PAGE_SIZE, offset } });
+  const reload = (next, nextOffset = 0) => show(() => ordersPage(next, nextOffset));
   return element("div", [
     element("section", [element("h2", "我的訂單"),
       element("p", "這裡顯示您以消費者身分預訂的訂單。", "muted"),
@@ -469,14 +515,20 @@ async function ordersPage(status = "") {
         merchantTab = "訂單";
         show(merchantPage);
       }, { secondary: true }) : null,
-      button("更新訂單狀態", () => reload(status), { secondary: true }),
+      button("更新訂單狀態", () => reload(filters, offset), { secondary: true }),
       form([
       field("訂單狀態", "status", { choices: [["", "全部"], ...statuses], value: status }),
-    ], "篩選", (data) => reload(data.status))]),
+      field("取餐日期：從", "date_from", { type: "date", value: date_from }),
+      field("取餐日期：到", "date_to", { type: "date", value: date_to }),
+    ], "篩選", (data) => {
+      checkRange(data.date_from, data.date_to, "取餐日期");
+      return reload(data);
+    })]),
     ...listing(orders, (order) => element("article", [
       ...orderOverview(order),
-      button("查看訂單", () => show(() => orderPage(order.order_id, () => ordersPage(status)))),
+      button("查看訂單", () => show(() => orderPage(order.order_id, () => ordersPage(filters, offset)))),
     ])),
+    pager(orders.length, offset, (next) => reload(filters, next)),
   ]);
 }
 
@@ -491,12 +543,14 @@ function cancelForm(path, afterCancel) {
   }));
 }
 
-async function orderPage(id, back, merchant = false) {
+async function orderPage(id, back, mode = "") {
+  // mode：""＝消費者本人、"merchant"＝商家人員、"admin"＝平台營運人員（代商家取消）
   const order = await api(`/orders/${id}`);
-  const owner = order.user_id === account.user_id && !merchant;
+  const owner = order.user_id === account.user_id && !mode;
   return element("section", [
     button("返回訂單列表", () => show(back), { secondary: true }),
     ...orderOverview(order),
+    mode ? element("p", `訂購人：${order.user_name}`) : null,
     element("p", `取餐地址：${order.pickup_address}`),
     owner && order.pickup_code ? element("p", `取餐碼：${order.pickup_code}`, "pickup-code") : null,
     element("h3", "訂單明細"),
@@ -508,9 +562,9 @@ async function orderPage(id, back, merchant = false) {
       element("div", `時間：${dateTime(entry.change_time)}　操作人：${entry.operator}`, "muted"),
       entry.reason ? element("p", `取消原因：${entry.reason}`) : null,
     ])), "order-history"),
-    order.status === "待取餐" && (owner || merchant) ? cancelForm(
-      `${merchant ? "/merchant" : ""}/orders/${id}/cancel`,
-      () => show(() => orderPage(id, back, merchant), { keepMessage: true }),
+    order.status === "待取餐" && (owner || mode) ? cancelForm(
+      `${mode ? `/${mode}` : ""}/orders/${id}/cancel`,
+      () => show(() => orderPage(id, back, mode), { keepMessage: true }),
     ) : null,
   ]);
 }
@@ -548,9 +602,10 @@ async function merchantPanel(selectedPath, filters) {
     show(merchantPage);
   });
   const view = merchantTab === "品項" ? await merchantItems(path)
-    : merchantTab === "供應批次" ? await merchantBatches(path) : await merchantOrders(path, filters);
+    : merchantTab === "供應批次" ? await merchantBatches(path)
+    : merchantTab === "營運摘要" ? await merchantSummary(path, filters) : await merchantOrders(path, filters);
   return element("div", [element("section", [element("h2", "商家管理"), chooseStore,
-    tabs(["品項", "供應批次", "訂單"], merchantTab, (tab) => {
+    tabs(["品項", "供應批次", "訂單", "營運摘要"], merchantTab, (tab) => {
       merchantTab = tab;
       show(merchantPage);
     })]), view], "merchant-layout");
@@ -563,8 +618,8 @@ async function merchantItems(path) {
       field("品項名稱", "item_name", { value: item?.item_name, required: true, maxLength: 50 }),
       field("分類", "category_id", { choices: asOptions(categories, "category_id", "category_name"),
         value: item?.category_id ?? categories[0]?.category_id, required: true }),
-      field("品項說明", "description", { type: "textarea", value: item?.description, maxLength: 200 }),
-      field("保存或食用提醒", "reminder", { value: item?.reminder, maxLength: 100 }),
+      field("品項說明", "description", { type: "textarea", value: item?.description, required: true, maxLength: 200 }),
+      field("保存或食用提醒", "reminder", { value: item?.reminder, required: true, maxLength: 100 }),
       field("照片網址（選填）", "photo", { value: item?.photo, maxLength: 255 }),
       field("狀態", "status", { choices: ["上架", "下架"], value: item?.status ?? "上架" }),
     ], "儲存品項", (data) => save(item ? `/merchant/items/${item.item_id}` : `${path}/items`,
@@ -632,8 +687,9 @@ async function merchantBatches(path, day = "") {
   return panel;
 }
 
-async function merchantOrders(path, filters = { supply_date: "", status: "" }) {
-  const orders = await api(`${path}/orders`, { query: filters });
+async function merchantOrders(path, filters = {}) {
+  const { supply_date = "", pickup_start = "", status = "", offset = 0 } = filters;
+  const orders = await api(`${path}/orders`, { query: { supply_date, pickup_start, status, limit: PAGE_SIZE, offset } });
   function reload(next = filters, keepMessage = false) {
     return show(() => merchantPanel(path, next), { keepMessage });
   }
@@ -648,21 +704,45 @@ async function merchantOrders(path, filters = { supply_date: "", status: "" }) {
     element("section", [element("h2", "店家訂單"),
       element("p", "查詢顧客向目前選取的店家預訂的訂單。", "muted"),
       form([
-      field("供應日（預設今天）", "supply_date", { type: "date", value: filters.supply_date }),
-      field("狀態", "status", { choices: [["", "全部"], ...statuses], value: filters.status }),
+      field("供應日（預設今天）", "supply_date", { type: "date", value: supply_date }),
+      field("取餐開始時間（選填）", "pickup_start", { type: "time", value: pickup_start }),
+      field("狀態", "status", { choices: [["", "全部"], ...statuses], value: status }),
     ], "查詢訂單", (data) => reload(data))]),
     ...listing(orders, (order) => element("article", [
       ...orderOverview(order), element("p", `訂購人：${order.user_name}`),
-      button("查看明細", () => show(() => orderPage(order.order_id, () => merchantPanel(path, filters), true))),
+      button("查看明細", () => show(() => orderPage(order.order_id, () => merchantPanel(path, filters), "merchant"))),
     ])),
+    pager(orders.length, offset, (next) => reload({ ...filters, offset: next })),
+  ]);
+}
+
+async function merchantSummary(path, filters = {}) {
+  const { date_from = "", date_to = "" } = filters;
+  const summary = await api(`${path}/summary`, { query: { date_from, date_to } });
+  const numbers = (row) => [row.batches, row.supplied_qty, row.completed_qty, row.pending_qty,
+    row.cancelled_qty, row.expired_qty, money(row.revenue)];
+  return element("section", [
+    element("h2", "營運摘要"),
+    element("p", `${summary.date_from} ～ ${summary.date_to}（未指定時為近 7 天）｜份數以訂單明細計算，營收只算已完成`, "muted"),
+    form([
+      field("供應日：從", "date_from", { type: "date", value: date_from }),
+      field("供應日：到", "date_to", { type: "date", value: date_to }),
+    ], "查詢摘要", (data) => {
+      checkRange(data.date_from, data.date_to, "日期");
+      return show(() => merchantPanel(path, data));
+    }),
+    table(["品項", "批次數", "供應份數", "已完成", "待取餐", "取消", "逾時未取", "營收"],
+      summary.items.map((row) => [row.item_name, ...numbers(row)]),
+      summary.items.length ? ["合計", ...numbers(summary.total)] : null),
   ]);
 }
 
 async function adminPage() {
-  const view = adminTab === "店家" ? await adminStores()
-    : adminTab === "分類" ? await adminCategories() : await adminUsers();
+  const pages = { 店家: adminStores, 分類: adminCategories, 帳號: adminUsers,
+    批次: adminBatches, 訂單: adminOrders, 平台概況: adminOverview };
+  const view = await pages[adminTab]();
   return element("div", [
-    element("section", [element("h2", "平台管理"), tabs(["店家", "分類", "帳號"], adminTab, (tab) => {
+    element("section", [element("h2", "平台管理"), tabs(Object.keys(pages), adminTab, (tab) => {
       adminTab = tab;
       show(adminPage);
     })]), view,
@@ -677,8 +757,14 @@ async function adminStores() {
       field("聯絡方式", "contact", { type: "tel", value: store?.contact, required: true, maxLength: 20 }),
       field("地址", "address", { value: store?.address, required: true, maxLength: 100 }),
       field("狀態", "status", { choices: ["營運中", "停用"], value: store?.status ?? "營運中" }),
-    ], "儲存店家", (data) => save(store ? `/admin/stores/${store.store_id}` : "/admin/stores",
-      data, store ? "PUT" : "POST", "店家已儲存。", adminPage));
+      store ? null : field("第一位商家人員 Email（每家店至少要有一位）", "manager_email",
+        { type: "email", required: true, maxLength: 50 }),
+    ], "儲存店家", async ({ manager_email, ...data }) => {
+      if (store) return save(`/admin/stores/${store.store_id}`, data, "PUT", "店家已儲存。", adminPage);
+      const manager = await findUser(manager_email, "商家人員");
+      return save("/admin/stores", { ...data, manager_user_id: manager.user_id }, "POST",
+        `店家已新增，並授權 ${manager.user_name} 管理。`, adminPage);
+    });
   }
   return element("div", [
     details("新增店家", storeForm()),
@@ -770,6 +856,97 @@ async function userPage(userId, keyword) {
         form([], "撤銷此角色", () => save(`${path}/roles/revoke`, { role: entry.role },
           "POST", "角色已撤銷。", reload)) : null,
     ])),
+  ]);
+}
+
+let adminBatchFilters = {};
+let adminOrderFilters = {};
+let adminOverviewFilters = {};
+
+async function storeChoices() {
+  const stores = await api("/admin/stores");
+  return [["", "全部店家"], ...asOptions(stores, "store_id", "store_name")];
+}
+
+async function adminBatches() {
+  const { store_id = "", supply_date = "", status = "" } = adminBatchFilters;
+  const [choices, batches] = await Promise.all([storeChoices(),
+    api("/admin/batches", { query: { store_id, supply_date, status } })]);
+  return element("div", [
+    element("section", [
+      element("p", "查詢某天的批次（預設今天）。停止後不再接受新預訂，已成立的訂單照常處理。", "muted"),
+      form([
+        field("店家", "store_id", { choices, value: store_id }),
+        field("供應日（預設今天）", "supply_date", { type: "date", value: supply_date }),
+        field("狀態", "status", { choices: [["", "全部"], "開放", "停止"], value: status }),
+      ], "查詢批次", (data) => {
+        adminBatchFilters = data;
+        return show(adminPage);
+      }),
+    ]),
+    ...listing(batches, (batch) => element("article", [
+      element("h3", `${batch.store_name}｜${batch.item_name}｜${batch.status}`),
+      element("p", `${pickupTime(batch)}｜${priceText(batch)}`),
+      element("p", `總量 ${batch.total_qty}｜已預留 ${batch.reserved}｜已取 ${batch.completed}｜剩餘 ${batch.available}`),
+      form([], batch.status === "開放" ? "停止新預訂" : "重新開放", () => save(
+        `/admin/batches/${batch.batch_id}/status`, { status: batch.status === "開放" ? "停止" : "開放" },
+        "PUT", "批次狀態已更新。", adminPage)),
+    ])),
+  ]);
+}
+
+async function adminOrders() {
+  const { store_id = "", consumer = "", user_id = "", status = "", date_from = "", date_to = "", offset = 0 } =
+    adminOrderFilters;
+  const [choices, orders] = await Promise.all([storeChoices(), api("/admin/orders",
+    { query: { store_id, user_id, status, date_from, date_to, limit: PAGE_SIZE, offset } })]);
+  const reload = (filters) => {
+    adminOrderFilters = filters;
+    return show(adminPage);
+  };
+  return element("div", [
+    element("section", [
+      element("p", "沒有指定消費者也沒有指定日期時，只列今天取餐的訂單。待取餐的訂單可代商家取消（取餐結束前）。", "muted"),
+      form([
+        field("店家", "store_id", { choices, value: store_id }),
+        field("消費者 Email（選填）", "consumer", { type: "email", value: consumer }),
+        field("狀態", "status", { choices: [["", "全部"], ...statuses], value: status }),
+        field("取餐日期：從", "date_from", { type: "date", value: date_from }),
+        field("取餐日期：到", "date_to", { type: "date", value: date_to }),
+      ], "查詢訂單", async (data) => {
+        checkRange(data.date_from, data.date_to, "取餐日期");
+        const user = data.consumer ? await findUser(data.consumer) : null;
+        return reload({ ...data, user_id: user?.user_id ?? "" });
+      }),
+    ]),
+    ...listing(orders, (order) => element("article", [
+      ...orderOverview(order), element("p", `訂購人：${order.user_name}`),
+      button("查看明細", () => show(() => orderPage(order.order_id, adminPage, "admin"))),
+    ])),
+    pager(orders.length, offset, (next) => reload({ ...adminOrderFilters, offset: next })),
+  ]);
+}
+
+async function adminOverview() {
+  const { store_id = "", date_from = "", date_to = "" } = adminOverviewFilters;
+  const [choices, overview] = await Promise.all([storeChoices(),
+    api("/admin/overview", { query: { store_id, date_from, date_to } })]);
+  const numbers = (row) => [row.batches, row.supplied_qty, row.completed_qty, row.orders,
+    row.completed_orders, row.cancelled_orders, row.expired_orders, row.pending_orders];
+  return element("section", [
+    element("p", `${overview.date_from} ～ ${overview.date_to}（未指定時為近 7 天）`, "muted"),
+    form([
+      field("店家", "store_id", { choices, value: store_id }),
+      field("供應日：從", "date_from", { type: "date", value: date_from }),
+      field("供應日：到", "date_to", { type: "date", value: date_to }),
+    ], "查詢概況", (data) => {
+      checkRange(data.date_from, data.date_to, "日期");
+      adminOverviewFilters = data;
+      return show(adminPage);
+    }),
+    table(["日期", "店家", "批次", "供應份數", "完成取餐份數", "訂單", "已完成", "取消", "逾時未取", "待取餐"],
+      overview.rows.map((row) => [row.supply_date, row.store_name, ...numbers(row)]),
+      overview.rows.length ? ["合計", "", ...numbers(overview.total)] : null),
   ]);
 }
 

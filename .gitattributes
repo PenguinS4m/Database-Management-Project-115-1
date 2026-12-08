@@ -1,0 +1,2 @@
+# Shell 腳本一律用 LF 換行：Windows 取出時若變成 CRLF，Docker 裡的 bash 會執行失敗
+*.sh text eol=lf

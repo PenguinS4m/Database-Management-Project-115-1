@@ -12,11 +12,11 @@ from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from psycopg.rows import dict_row
 
-BACKEND = pathlib.Path(__file__).resolve().parents[1]
-DB_DIR = BACKEND / "database"  # 組員一的 schema.sql、seed_small.sql 放這裡
+ROOT = pathlib.Path(__file__).resolve().parents[2]  # 專案最上層（backend/ 的上一層）
+DB_DIR = ROOT / "database"  # 組員一的 schema.sql、seed_small.sql 放這裡
 
 # 測試資料庫 = 正式資料庫名稱 + "_test"（也可以在 .env 設 TEST_DATABASE_URL）
-load_dotenv(BACKEND / ".env")
+load_dotenv(ROOT / ".env")
 _info = conninfo_to_dict(os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/ntu_food"))
 _info["dbname"] = _info.get("dbname", "ntu_food") + "_test"
 TEST_URL = os.getenv("TEST_DATABASE_URL") or make_conninfo(**_info)

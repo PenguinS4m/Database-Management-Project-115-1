@@ -1,0 +1,102 @@
+# 臺大校園剩食預購平台：用 Docker 一次啟動兩個資料庫、後端、兩個前端
+#
+#   docker compose up --build    第一次會建立映像檔並匯入資料（之後再啟動就很快）
+#   http://localhost:5173        前端 A          http://localhost:5174   前端 B（同一份網頁）
+#   http://localhost:8000/docs   後端 API 文件
+#   docker compose down          停止（資料保留）
+#   docker compose down -v       停止並刪除資料：下次 up 會重新匯入，日期也會重新移到當天
+#
+# ${變數:-預設值}：可以寫在專案最上層的 .env（說明見 .env.example）；沒寫就用 :- 後面的預設值。
+name: ntu-food
+
+services:
+  postgres:                      # 關聯式資料庫：交易資料
+    image: postgres:16           # 和大量資料備份（pg_dump 16）同一版
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ntu_food
+      TZ: Asia/Taipei            # 資料庫預設用臺灣時間
+      DATASET: ${DATASET:-small} # small：少量測試資料；big：大量資料
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres-init.sh:/docker-entrypoint-initdb.d/init.sh:ro  # 第一次啟動時匯入資料
+      - ./database:/database:ro
+      - ./queries:/queries:ro
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"  # pgAdmin 連 localhost:5433，帳號、密碼都是 postgres
+    healthcheck:
+      # 匯入資料期間 PostgreSQL 只開容器內部的 socket，所以 TCP 連得上 = 資料已經匯入完成
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "ntu_food"]
+      interval: 5s
+      timeout: 5s
+      retries: 120               # 大量資料匯入比較久：最多再等約 10 分鐘
+      start_period: 30s
+
+  mongo:                         # NoSQL 資料庫：使用者行為紀錄
+    image: mongo:8
+    environment:
+      MONGO_INITDB_DATABASE: ntu_food
+      DATASET: ${DATASET:-small}
+    volumes:
+      - mongodata:/data/db
+      - ./docker/mongo-init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+      - ./database:/database:ro
+      - ./queries:/queries:ro
+    ports:
+      - "127.0.0.1:${MONGO_PORT:-27018}:27017"   # Compass 連 mongodb://localhost:27018
+    healthcheck:
+      # 匯入資料期間 MongoDB 只開 127.0.0.1，所以用服務名稱 mongo 連得上 = 資料已經匯入完成
+      test: ["CMD", "mongosh", "--quiet", "--host", "mongo", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 10s
+      retries: 120
+      start_period: 30s
+
+  backend:                       # 後端 API（FastAPI）
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/ntu_food
+      MONGO_URL: mongodb://mongo:27017
+      MONGO_DB: ntu_food
+      JWT_SECRET: ${JWT_SECRET:-docker-dev-secret-please-change-me-0123456789}
+      TOKEN_HOURS: ${TOKEN_HOURS:-12}
+      EXPIRE_CHECK_SECONDS: ${EXPIRE_CHECK_SECONDS:-60}
+      DEMO_LOCK_DELAY: ${DEMO_LOCK_DELAY:-0}
+      DEV_MODE: ${DEV_MODE:-1}
+      TZ: Asia/Taipei                # 測試程式的「今天」用臺灣時間
+    volumes:
+      - ./database:/srv/database:ro  # 在容器裡跑 pytest 時要讀 schema.sql、seed_small.sql
+      - ./queries:/srv/queries:ro    # 報告用查詢 conversion_rate.py
+    ports:
+      - "127.0.0.1:8000:8000"        # 前端 app.js 固定連 http://localhost:8000，不要改
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  frontend-a:                    # 前端 A
+    build: ./frontend
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  frontend-b:                    # 前端 B：同一份前端再開一個，展示兩個前端同時連同一個後端
+    build: ./frontend
+    ports:
+      - "127.0.0.1:5174:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  mongodata:

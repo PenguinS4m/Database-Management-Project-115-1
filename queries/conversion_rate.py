@@ -2,10 +2,14 @@
 瀏覽紀錄在 MongoDB（view_log），訂單在 PostgreSQL（orders）。
 兩邊各自彙總成「每個品項幾個人」，再用 item_id 合併算轉換率。
 看的人多、買的人少 → 提醒店家調整價格、照片或說明。
-執行：在 backend 資料夾  python -m queries.conversion_rate"""
+執行：在專案最上層資料夾  python -m queries.conversion_rate
+（用 Docker 的話：docker compose exec -w /srv backend python -m queries.conversion_rate）"""
+import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
-from app import db
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))  # 讓這支程式找得到後端的 app/
+from app import db  # noqa: E402
 
 
 def conversion(days: int = 7) -> list[dict]:
