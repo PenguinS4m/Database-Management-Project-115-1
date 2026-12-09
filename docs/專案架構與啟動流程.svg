@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+  <title id="title">臺大校園剩食平台：系統架構與 Docker 啟動流程</title>
+  <desc id="desc">左側展示兩個前端透過 FastAPI 連到 PostgreSQL 與 MongoDB。右側展示六個實際使用步驟。</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#06338d"/>
+      <stop offset="0.54" stop-color="#075fb7"/>
+      <stop offset="1" stop-color="#087eaa"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="green" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#119b58"/>
+      <stop offset="1" stop-color="#047b55"/>
+    </linearGradient>
+    <filter id="shadow" x="-25%" y="-25%" width="150%" height="150%">
+      <feDropShadow dx="0" dy="10" stdDeviation="18" flood-color="#002457" flood-opacity="0.2"/>
+    </filter>
+    <marker id="arrow" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto">
+      <path d="M 0 0 L 11 6 L 0 12 Z" fill="#96f7d5"/>
+    </marker>
+    <style>
+      text { font-family: 'Noto Sans CJK TC', 'Microsoft JhengHei', sans-serif; fill: #ffffff; }
+      .title { font-size: 52px; font-weight: 700; letter-spacing: 1px; }
+      .subtitle { font-size: 24px; fill: #c7ecff; }
+      .section { font-size: 30px; font-weight: 700; }
+      .card-title { font-size: 29px; font-weight: 700; }
+      .card-sub { font-size: 19px; fill: #d7edff; }
+      .small { font-size: 17px; fill: #d7edff; }
+      .step-num { font-size: 22px; font-weight: 700; }
+      .step-title { font-size: 26px; font-weight: 700; }
+      .step-sub { font-size: 19px; fill: #cdeaff; }
+      .mono { font-family: 'Noto Sans Mono CJK TC', 'Noto Sans Mono', monospace; }
+      .icon { fill: none; stroke: #ffffff; stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
+      .flow { fill: none; stroke: #96f7d5; stroke-width: 4; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="1600" height="900" fill="url(#background)"/>
+  <circle cx="1550" cy="60" r="230" fill="#2ea9e5" opacity="0.09"/>
+  <circle cx="70" cy="865" r="260" fill="#05d1bf" opacity="0.07"/>
+  <text x="65" y="82" class="title">臺大校園剩食平台</text>
+  <text x="66" y="121" class="subtitle">系統架構 × Docker 啟動與使用</text>
+  <line x1="65" y1="151" x2="1535" y2="151" stroke="#bfe9ff" stroke-opacity="0.38" stroke-width="2"/>
+
+  <!-- The two columns echo the supplied example slide. -->
+  <rect x="65" y="175" width="730" height="643" rx="30" fill="url(#card)" stroke="#d4f3ff" stroke-opacity="0.25" filter="url(#shadow)"/>
+  <text x="96" y="226" class="section">系統怎麼串起來</text>
+  <text x="96" y="254" class="small">使用者從瀏覽器操作，請求交給後端處理</text>
+
+  <!-- Frontend card -->
+  <rect x="98" y="282" width="664" height="122" rx="20" fill="#084991" stroke="#6ad8fb" stroke-opacity="0.8" stroke-width="2"/>
+  <rect x="124" y="308" width="79" height="58" rx="6" class="icon"/>
+  <line x1="124" y1="322" x2="203" y2="322" class="icon"/>
+  <circle cx="135" cy="315" r="2" fill="#ffffff"/>
+  <circle cx="145" cy="315" r="2" fill="#ffffff"/>
+  <path d="M 136 338 H 160 M 136 348 H 184 M 136 358 H 171" class="icon" stroke-width="2.5"/>
+  <text x="230" y="329" class="card-title">前端 × 2</text>
+  <text x="230" y="360" class="card-sub">原生 HTML / CSS / JavaScript</text>
+  <text x="230" y="385" class="small mono">localhost:5173　/　localhost:5174</text>
+
+  <path d="M 430 404 V 458" class="flow"/>
+  <rect x="337" y="413" width="186" height="29" rx="14" fill="#064488"/>
+  <text x="430" y="434" text-anchor="middle" class="small">HTTP / REST API</text>
+
+  <!-- Backend card -->
+  <rect x="173" y="463" width="514" height="118" rx="20" fill="#064984" stroke="#89f1db" stroke-opacity="0.86" stroke-width="2"/>
+  <rect x="204" y="489" width="75" height="64" rx="9" class="icon"/>
+  <path d="M 226 515 L 216 521 L 226 527 M 257 515 L 267 521 L 257 527 M 247 508 L 237 535" class="icon"/>
+  <text x="302" y="510" class="card-title">後端 FastAPI</text>
+  <text x="302" y="542" class="card-sub">權限、下單交易、防超賣、取餐核銷</text>
+  <text x="302" y="566" class="small mono">backend/　·　localhost:8000/docs</text>
+
+  <path d="M 342 581 C 342 606 249 606 249 633" class="flow"/>
+  <path d="M 518 581 C 518 606 610 606 610 633" class="flow"/>
+
+  <!-- Data stores -->
+  <rect x="98" y="638" width="305" height="144" rx="19" fill="#073d7c" stroke="#86d9ff" stroke-width="2"/>
+  <ellipse cx="143" cy="666" rx="24" ry="9" class="icon"/>
+  <path d="M 119 666 V 701 C 119 712 167 712 167 701 V 666 M 119 682 C 119 693 167 693 167 682" class="icon"/>
+  <text x="185" y="688" class="card-title" font-size="25">PostgreSQL</text>
+  <text x="120" y="737" class="card-sub">訂單、店家、批次、庫存</text>
+  <text x="120" y="763" class="small mono">database/　·　port 5433</text>
+
+  <rect x="458" y="638" width="304" height="144" rx="19" fill="#073d7c" stroke="#86e7c9" stroke-width="2"/>
+  <path d="M 502 652 C 479 676 491 695 502 711 C 513 695 526 676 502 652 Z M 502 681 V 716" class="icon"/>
+  <text x="545" y="688" class="card-title" font-size="25">MongoDB</text>
+  <text x="480" y="737" class="card-sub">搜尋與瀏覽行為紀錄</text>
+  <text x="480" y="763" class="small mono">search_log / view_log　·　27018</text>
+
+  <!-- Steps -->
+  <text x="844" y="226" class="section">組員怎麼啟動與使用</text>
+  <text x="844" y="254" class="small">所有指令都從專案根目錄執行</text>
+
+  <g>
+    <rect x="842" y="282" width="693" height="76" rx="19" fill="#ffffff" fill-opacity="0.11"/>
+    <rect x="859" y="296" width="115" height="47" rx="23" fill="url(#green)"/>
+    <text x="916" y="328" text-anchor="middle" class="step-num">Step 1</text>
+    <text x="1000" y="313" class="step-title">安裝 Docker</text>
+    <text x="1000" y="342" class="step-sub">Docker Desktop 或 Docker Engine + Compose</text>
+  </g>
+  <g>
+    <rect x="842" y="369" width="693" height="76" rx="19" fill="#ffffff" fill-opacity="0.11"/>
+    <rect x="859" y="383" width="115" height="47" rx="23" fill="url(#green)"/>
+    <text x="916" y="415" text-anchor="middle" class="step-num">Step 2</text>
+    <text x="1000" y="400" class="step-title">取得專案，進入根目錄</text>
+    <text x="1000" y="429" class="step-sub">確認看得到 docker-compose.yml</text>
+  </g>
+  <g>
+    <rect x="842" y="456" width="693" height="76" rx="19" fill="#ffffff" fill-opacity="0.11"/>
+    <rect x="859" y="470" width="115" height="47" rx="23" fill="url(#green)"/>
+    <text x="916" y="502" text-anchor="middle" class="step-num">Step 3</text>
+    <text x="1000" y="487" class="step-title mono">docker compose up --build</text>
+    <text x="1000" y="516" class="step-sub">首次啟動會匯入少量測試資料</text>
+  </g>
+  <g>
+    <rect x="842" y="543" width="693" height="76" rx="19" fill="#ffffff" fill-opacity="0.11"/>
+    <rect x="859" y="557" width="115" height="47" rx="23" fill="url(#green)"/>
+    <text x="916" y="589" text-anchor="middle" class="step-num">Step 4</text>
+    <text x="1000" y="574" class="step-title">開啟前端 A、B 操作</text>
+    <text x="1000" y="603" class="step-sub mono">localhost:5173　/　localhost:5174</text>
+  </g>
+  <g>
+    <rect x="842" y="630" width="693" height="76" rx="19" fill="#ffffff" fill-opacity="0.11"/>
+    <rect x="859" y="644" width="115" height="47" rx="23" fill="url(#green)"/>
+    <text x="916" y="676" text-anchor="middle" class="step-num">Step 5</text>
+    <text x="1000" y="661" class="step-title">查看 API 與資料庫</text>
+    <text x="1000" y="690" class="step-sub">API :8000/docs　·　PostgreSQL :5433　·　MongoDB :27018</text>
+  </g>
+  <g>
+    <rect x="842" y="717" width="693" height="76" rx="19" fill="#ffffff" fill-opacity="0.11"/>
+    <rect x="859" y="731" width="115" height="47" rx="23" fill="url(#green)"/>
+    <text x="916" y="763" text-anchor="middle" class="step-num">Step 6</text>
+    <text x="1000" y="748" class="step-title">執行查詢與效能分析</text>
+    <text x="1000" y="777" class="step-sub">queries/　·　大量資料設 DATASET=big</text>
+  </g>
+
+  <line x1="65" y1="839" x2="1535" y2="839" stroke="#bfe9ff" stroke-opacity="0.38" stroke-width="2"/>
+  <text x="66" y="875" class="small">Docker Compose 管理 5 個服務，資料保存在 volumes。切換資料集先執行 docker compose down -v（會刪除現有資料）。</text>
+</svg>
