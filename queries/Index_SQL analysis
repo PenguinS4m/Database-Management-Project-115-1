@@ -1,1 +1,389 @@
 
+-- =====================================================================
+-- Performance comparison material for the report (§3.4).
+--
+-- Database: ntu_food (BIG dataset)
+-- PostgreSQL: Docker container / port 5434
+--
+-- Run with psql:
+--   psql -h 127.0.0.1 -p 5434 -U postgres -d ntu_food -f perf_sql1_sql10.sql
+--
+-- IMPORTANT:
+--   1. Run this script against the BIG dataset, not the small database.
+--   2. The script temporarily drops/recreates the two test indexes.
+--   3. At the end, both indexes are recreated.
+--   4. \timing reports query execution time in milliseconds.
+-- =====================================================================
+
+\timing on
+\pset pager off
+
+-- Refresh planner statistics before testing.
+ANALYZE contain;
+ANALYZE orders;
+ANALYZE supply_batch;
+ANALYZE meal_item;
+ANALYZE store;
+
+
+-- =====================================================================
+-- SQL 1. Browse currently available surplus food
+--
+-- Purpose:
+--   Search available food batches by keyword, price limit and pickup time.
+--   A LATERAL subquery calculates reserved and completed quantities for
+--   each batch.
+--
+-- Index tested:
+--   idx_contain_batch_order
+--   (batch_id, order_id) INCLUDE (quantity)
+--
+-- Expected observation:
+--   Without the index, CONTAIN may be scanned repeatedly by the LATERAL
+--   subquery. With the index, PostgreSQL may use an Index Only Scan.
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- SQL 1-A. Without the additional index
+-- ---------------------------------------------------------------------
+\echo '== SQL 1-A: without idx_contain_batch_order'
+
+DROP INDEX IF EXISTS idx_contain_batch_order;
+ANALYZE contain;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT b.batch_id, m.item_name, c.category_name, s.store_name,
+       b.supply_date, b.order_deadline, b.pickup_start, b.pickup_end,
+       b.pickup_address, b.unit_price, b.member_price,
+       CASE WHEN me.member AND b.member_price IS NOT NULL
+            THEN b.member_price ELSE b.unit_price END AS my_price,
+       b.total_qty - st.reserved - st.completed AS available
+FROM supply_batch b
+JOIN meal_item m ON m.item_id = b.item_id
+JOIN category c  ON c.category_id = m.category_id
+JOIN store s     ON s.store_id = m.store_id
+CROSS JOIN (
+    SELECT EXISTS (
+        SELECT 1
+        FROM ntu_member n
+        WHERE n.user_id = 4
+          AND n.verified_at <= now()
+    ) AS member
+) me
+LEFT JOIN LATERAL (
+    SELECT
+        COALESCE(SUM(ct.quantity) FILTER (WHERE o.status = '待取餐'), 0) AS reserved,
+        COALESCE(SUM(ct.quantity) FILTER (WHERE o.status = '已完成'), 0) AS completed
+    FROM contain ct
+    JOIN orders o ON o.order_id = ct.order_id
+    WHERE ct.batch_id = b.batch_id
+) st ON true
+WHERE b.status = '開放'
+  AND m.status = '上架'
+  AND s.status = '營運中'
+  AND b.supply_date + b.order_deadline > LOCALTIMESTAMP
+  AND (m.item_name ILIKE '%麵包%' OR s.store_name ILIKE '%麵包%')
+  AND CASE WHEN me.member AND b.member_price IS NOT NULL
+           THEN b.member_price ELSE b.unit_price END <= 55
+  AND b.pickup_end > '19:00'
+  AND b.pickup_start < '20:30'
+ORDER BY b.supply_date, b.order_deadline, b.batch_id;
+
+
+-- ---------------------------------------------------------------------
+-- SQL 1-B. With idx_contain_batch_order
+-- ---------------------------------------------------------------------
+\echo '== SQL 1-B: with idx_contain_batch_order'
+
+CREATE INDEX idx_contain_batch_order
+ON contain (batch_id, order_id)
+INCLUDE (quantity);
+
+ANALYZE contain;
+
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT b.batch_id, m.item_name, c.category_name, s.store_name,
+       b.supply_date, b.order_deadline, b.pickup_start, b.pickup_end,
+       b.pickup_address, b.unit_price, b.member_price,
+       CASE WHEN me.member AND b.member_price IS NOT NULL
+            THEN b.member_price ELSE b.unit_price END AS my_price,
+       b.total_qty - st.reserved - st.completed AS available
+FROM supply_batch b
+JOIN meal_item m ON m.item_id = b.item_id
+JOIN category c  ON c.category_id = m.category_id
+JOIN store s     ON s.store_id = m.store_id
+CROSS JOIN (
+    SELECT EXISTS (
+        SELECT 1
+        FROM ntu_member n
+        WHERE n.user_id = 4
+          AND n.verified_at <= now()
+    ) AS member
+) me
+LEFT JOIN LATERAL (
+    SELECT
+        COALESCE(SUM(ct.quantity) FILTER (WHERE o.status = '待取餐'), 0) AS reserved,
+        COALESCE(SUM(ct.quantity) FILTER (WHERE o.status = '已完成'), 0) AS completed
+    FROM contain ct
+    JOIN orders o ON o.order_id = ct.order_id
+    WHERE ct.batch_id = b.batch_id
+) st ON true
+WHERE b.status = '開放'
+  AND m.status = '上架'
+  AND s.status = '營運中'
+  AND b.supply_date + b.order_deadline > LOCALTIMESTAMP
+  AND (m.item_name ILIKE '%麵包%' OR s.store_name ILIKE '%麵包%')
+  AND CASE WHEN me.member AND b.member_price IS NOT NULL
+           THEN b.member_price ELSE b.unit_price END <= 55
+  AND b.pickup_end > '19:00'
+  AND b.pickup_start < '20:30'
+ORDER BY b.supply_date, b.order_deadline, b.batch_id;
+
+
+-- =====================================================================
+-- SQL 10. Popular items and sold-out time analysis
+--
+-- Purpose:
+--   Calculate the cumulative quantity sold for each supply batch and
+--   identify when a batch becomes sold out.
+--
+-- Indexes tested:
+--   idx_contain_batch_order:
+--     CONTAIN(batch_id, order_id) INCLUDE (quantity)
+--   idx_orders_status_time:
+--     ORDERS(status, order_time, order_id)
+--
+-- Four cases are compared to identify whether either index, or both
+-- indexes together, improve the overall query performance.
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- SQL 10-A. Without either additional index
+-- ---------------------------------------------------------------------
+\echo '== SQL 10-A: without additional indexes'
+
+DROP INDEX IF EXISTS idx_contain_batch_order;
+DROP INDEX IF EXISTS idx_orders_status_time;
+
+ANALYZE contain;
+ANALYZE orders;
+ANALYZE supply_batch;
+
+EXPLAIN (ANALYZE, BUFFERS)
+WITH running AS (
+    SELECT
+        c.batch_id,
+        o.order_time,
+        SUM(c.quantity) OVER (
+            PARTITION BY c.batch_id
+            ORDER BY o.order_time, o.order_id
+        ) AS cum_qty
+    FROM contain c
+    JOIN orders o ON o.order_id = c.order_id
+    WHERE o.status IN ('待取餐', '已完成')
+),
+sold_out AS (
+    SELECT
+        r.batch_id,
+        MIN(r.order_time) AS sold_out_at
+    FROM running r
+    JOIN supply_batch b ON b.batch_id = r.batch_id
+    WHERE r.cum_qty >= b.total_qty
+    GROUP BY r.batch_id
+)
+SELECT
+    m.item_id,
+    m.item_name,
+    s.store_name,
+    COUNT(*) AS batches,
+    COUNT(so.batch_id) AS sold_out_batches,
+    ROUND(100.0 * COUNT(so.batch_id) / COUNT(*), 1) AS sold_out_pct,
+    ROUND(AVG(
+        EXTRACT(EPOCH FROM
+            (b.supply_date + b.order_deadline) - so.sold_out_at
+        ) / 60
+    )) AS avg_minutes_before_deadline
+FROM supply_batch b
+JOIN meal_item m ON m.item_id = b.item_id
+JOIN store s ON s.store_id = m.store_id
+LEFT JOIN sold_out so ON so.batch_id = b.batch_id
+WHERE b.supply_date < CURRENT_DATE
+GROUP BY m.item_id, m.item_name, s.store_name
+HAVING COUNT(*) >= 5;
+
+
+-- ---------------------------------------------------------------------
+-- SQL 10-B. With idx_contain_batch_order only
+-- ---------------------------------------------------------------------
+\echo '== SQL 10-B: with idx_contain_batch_order only'
+
+CREATE INDEX idx_contain_batch_order
+ON contain (batch_id, order_id)
+INCLUDE (quantity);
+
+ANALYZE contain;
+
+EXPLAIN (ANALYZE, BUFFERS)
+WITH running AS (
+    SELECT
+        c.batch_id,
+        o.order_time,
+        SUM(c.quantity) OVER (
+            PARTITION BY c.batch_id
+            ORDER BY o.order_time, o.order_id
+        ) AS cum_qty
+    FROM contain c
+    JOIN orders o ON o.order_id = c.order_id
+    WHERE o.status IN ('待取餐', '已完成')
+),
+sold_out AS (
+    SELECT
+        r.batch_id,
+        MIN(r.order_time) AS sold_out_at
+    FROM running r
+    JOIN supply_batch b ON b.batch_id = r.batch_id
+    WHERE r.cum_qty >= b.total_qty
+    GROUP BY r.batch_id
+)
+SELECT
+    m.item_id,
+    m.item_name,
+    s.store_name,
+    COUNT(*) AS batches,
+    COUNT(so.batch_id) AS sold_out_batches,
+    ROUND(100.0 * COUNT(so.batch_id) / COUNT(*), 1) AS sold_out_pct,
+    ROUND(AVG(
+        EXTRACT(EPOCH FROM
+            (b.supply_date + b.order_deadline) - so.sold_out_at
+        ) / 60
+    )) AS avg_minutes_before_deadline
+FROM supply_batch b
+JOIN meal_item m ON m.item_id = b.item_id
+JOIN store s ON s.store_id = m.store_id
+LEFT JOIN sold_out so ON so.batch_id = b.batch_id
+WHERE b.supply_date < CURRENT_DATE
+GROUP BY m.item_id, m.item_name, s.store_name
+HAVING COUNT(*) >= 5;
+
+
+-- ---------------------------------------------------------------------
+-- SQL 10-C. With idx_orders_status_time only
+-- ---------------------------------------------------------------------
+\echo '== SQL 10-C: with idx_orders_status_time only'
+
+DROP INDEX IF EXISTS idx_contain_batch_order;
+
+CREATE INDEX idx_orders_status_time
+ON orders (status, order_time, order_id);
+
+ANALYZE contain;
+ANALYZE orders;
+
+EXPLAIN (ANALYZE, BUFFERS)
+WITH running AS (
+    SELECT
+        c.batch_id,
+        o.order_time,
+        SUM(c.quantity) OVER (
+            PARTITION BY c.batch_id
+            ORDER BY o.order_time, o.order_id
+        ) AS cum_qty
+    FROM contain c
+    JOIN orders o ON o.order_id = c.order_id
+    WHERE o.status IN ('待取餐', '已完成')
+),
+sold_out AS (
+    SELECT
+        r.batch_id,
+        MIN(r.order_time) AS sold_out_at
+    FROM running r
+    JOIN supply_batch b ON b.batch_id = r.batch_id
+    WHERE r.cum_qty >= b.total_qty
+    GROUP BY r.batch_id
+)
+SELECT
+    m.item_id,
+    m.item_name,
+    s.store_name,
+    COUNT(*) AS batches,
+    COUNT(so.batch_id) AS sold_out_batches,
+    ROUND(100.0 * COUNT(so.batch_id) / COUNT(*), 1) AS sold_out_pct,
+    ROUND(AVG(
+        EXTRACT(EPOCH FROM
+            (b.supply_date + b.order_deadline) - so.sold_out_at
+        ) / 60
+    )) AS avg_minutes_before_deadline
+FROM supply_batch b
+JOIN meal_item m ON m.item_id = b.item_id
+JOIN store s ON s.store_id = m.store_id
+LEFT JOIN sold_out so ON so.batch_id = b.batch_id
+WHERE b.supply_date < CURRENT_DATE
+GROUP BY m.item_id, m.item_name, s.store_name
+HAVING COUNT(*) >= 5;
+
+
+-- ---------------------------------------------------------------------
+-- SQL 10-D. With both indexes
+-- ---------------------------------------------------------------------
+\echo '== SQL 10-D: with both indexes'
+
+CREATE INDEX idx_contain_batch_order
+ON contain (batch_id, order_id)
+INCLUDE (quantity);
+
+ANALYZE contain;
+ANALYZE orders;
+
+EXPLAIN (ANALYZE, BUFFERS)
+WITH running AS (
+    SELECT
+        c.batch_id,
+        o.order_time,
+        SUM(c.quantity) OVER (
+            PARTITION BY c.batch_id
+            ORDER BY o.order_time, o.order_id
+        ) AS cum_qty
+    FROM contain c
+    JOIN orders o ON o.order_id = c.order_id
+    WHERE o.status IN ('待取餐', '已完成')
+),
+sold_out AS (
+    SELECT
+        r.batch_id,
+        MIN(r.order_time) AS sold_out_at
+    FROM running r
+    JOIN supply_batch b ON b.batch_id = r.batch_id
+    WHERE r.cum_qty >= b.total_qty
+    GROUP BY r.batch_id
+)
+SELECT
+    m.item_id,
+    m.item_name,
+    s.store_name,
+    COUNT(*) AS batches,
+    COUNT(so.batch_id) AS sold_out_batches,
+    ROUND(100.0 * COUNT(so.batch_id) / COUNT(*), 1) AS sold_out_pct,
+    ROUND(AVG(
+        EXTRACT(EPOCH FROM
+            (b.supply_date + b.order_deadline) - so.sold_out_at
+        ) / 60
+    )) AS avg_minutes_before_deadline
+FROM supply_batch b
+JOIN meal_item m ON m.item_id = b.item_id
+JOIN store s ON s.store_id = m.store_id
+LEFT JOIN sold_out so ON so.batch_id = b.batch_id
+WHERE b.supply_date < CURRENT_DATE
+GROUP BY m.item_id, m.item_name, s.store_name
+HAVING COUNT(*) >= 5;
+
+
+-- =====================================================================
+-- End of performance tests
+--
+-- Final index state:
+--   idx_contain_batch_order : created (used by SQL 1; tested in SQL 10)
+--   idx_orders_status_time  : created (tested in SQL 10)
+--
+-- The five-run timing averages should be measured separately from the
+-- single EXPLAIN ANALYZE execution shown by each case.
+-- =====================================================================
