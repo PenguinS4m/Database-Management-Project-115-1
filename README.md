@@ -148,7 +148,7 @@ $env:DATASET="big"; docker compose up --build             # Windows PowerShell
 | 組員一 | 關聯式資料庫設計、NoSQL 設計、資料生成與備份 | `database/` |
 | 組員二 | 後端 API、交易管理、併行控制、SQL／NoSQL 功能 | `backend/`、`queries/` |
 | 組員三 | 前端、角色權限操作、索引與查詢效能優化、雙前端展示 | `frontend/` |
-| 組員四 | 專案管理、系統測試、README SQL 指令效能優化與索引建立分析、展示影片 | — |
+| 組員四 | 專案管理、系統測試、README SQL 指令效能優化與索引建立分析、展示影片 | `Index_SQL analysis/` |
 
 ## 常見問題
 
